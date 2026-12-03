@@ -14,17 +14,32 @@ def main():
     print("RatFetch", flush=True)
     print(f"URL: {url}", flush=True)
 
-    result = subprocess.run([
-        "curl",
-        "--fail",
-        "--location",
-        "--remote-name",
-        "--",
-        url
-    ])
 
-    return result.returncode
+    try:
+        result = subprocess.run([
+            "curl",
+            "--fail",
+            "--location",
+            "--remote-name",
+            "--continue-at", "-",
+            "--",
+            url
+        ])
 
+        if result.returncode == 0:
+            print("\nDownload completed.")
+        else:
+            print(f"\nDownload failed. Curl exit code: {result.returncode}")
+
+        return result.returncode
+
+    except KeyboardInterrupt:
+        print("\nDownload interrupted. Run the same command to resume.")
+        return 130
+
+    except OSError as error:
+        print(f"\nUnable to execute curl: {error}")
+        return 1
 
 if __name__ == "__main__":
     sys.exit(main())
