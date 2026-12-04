@@ -3,6 +3,57 @@
 import sys
 import subprocess
 
+from email.message import Message
+from urllib.parse import urlsplit, unquote
+from pathlib import Path
+
+
+def get_headers(url):
+    result = subprocess.run([
+        "curl",
+        "--head",
+        "--location",
+        "--silent",
+        "--show-error",
+        "--fail",
+        "--connect-timeout", "10",
+        "--max-time", "20",
+        "--",
+        url
+    ], capture_output=True, text=True)
+
+    if result.returncode!= 0:
+        return ""
+    
+    return result.stdout
+
+
+def get_server_filename(headers):
+    message = Message()
+
+    for line in headers.splitlines():
+        if line.startswith("HTTP/"):
+            message = Message()
+
+        elif line.lower().startswith("content-disposition:"):
+            message["Content-Disposition"] = line.split(":", 1)[1].strip()
+
+    return message.get_filename()
+
+
+
+def get_filename(url, headers):
+    filename = get_server_filename(headers)
+
+    if not filename:
+        filename = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
+
+    filename = Path(filename.replace("\\", "/")).name
+
+    if filename in ("", ".", "..") or "\x00" in filename:
+        raise ValueError("Unable to determine a valid filename.")
+
+    return filename
 
 def main():
     if len(sys.argv) != 2:
@@ -11,16 +62,32 @@ def main():
 
     url = sys.argv[1]
 
-    print("RatFetch", flush=True)
-    print(f"URL: {url}", flush=True)
+    
 
 
     try:
+
+        headers = get_headers(url)
+
+        filename = get_filename(url, headers)
+
+        path = Path(filename)
+
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise ValueError("Unsafe output file.")
+
+        print("RatFetch", flush=True)
+        
+        print(f"URL: {url}", flush=True)
+        print(f"Filename: {filename}", flush=True)
+        
         result = subprocess.run([
             "curl",
+            "--globoff",
+            "--connect-timeout", "10",
             "--fail",
             "--location",
-            "--remote-name",
+            "--output", filename, 
             "--continue-at", "-",
             "--",
             url
@@ -36,6 +103,10 @@ def main():
     except KeyboardInterrupt:
         print("\nDownload interrupted. Run the same command to resume.")
         return 130
+
+    except ValueError as error:
+        print(f"\nError: {error}", file=sys.stderr)
+        return 1
 
     except OSError as error:
         print(f"\nUnable to execute curl: {error}")
